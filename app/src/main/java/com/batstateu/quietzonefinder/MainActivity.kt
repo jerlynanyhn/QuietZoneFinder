@@ -4,13 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,13 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,14 +69,18 @@ sealed class WfState {
     data object Home : WfState()
     data class Listening(val preselectedZone: StudyLocation?) : WfState()
     data class SaveSheet(val measuredDb: Int, val preselectedZone: StudyLocation?) : WfState()
-    data class SavedDone(val zoneName: String, val measuredDb: Int) : WfState()
+    data class SavedDone(val zoneName: String, val measuredDb: Int, val savedOffline: Boolean) : WfState()
 }
 
 @Composable
 fun QuietZoneWireframeFlow() {
     val context = LocalContext.current
-    val locations by FirebaseRepository.observeLocations().collectAsState(initial = FirebaseRepository.masterZones)
-    val isOnline by FirebaseRepository.observeConnectionState().collectAsState(initial = true)
+    // remember{} so the Firebase listeners are created once, not on every recomposition
+    val locationsFlow = remember { FirebaseRepository.observeLocations() }
+    val connectionFlow = remember { FirebaseRepository.observeConnectionState() }
+    val locations by locationsFlow.collectAsState(initial = FirebaseRepository.masterZones)
+    val isOnline by connectionFlow.collectAsState(initial = false)
+    val pendingWrites by FirebaseRepository.pendingWrites.collectAsState()
 
     var uiState by remember { mutableStateOf<WfState>(WfState.Home) }
     var pendingZone by remember { mutableStateOf<StudyLocation?>(null) }
@@ -83,8 +90,17 @@ fun QuietZoneWireframeFlow() {
     ) { granted ->
         if (granted) {
             uiState = WfState.Listening(pendingZone)
+        } else {
+            Toast.makeText(
+                context,
+                "Microphone permission is required to measure noise. You can enable it in Settings > Apps > QuietZoneFinder.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
+
+    // Back returns to Home instead of closing the app mid-flow
+    BackHandler(enabled = uiState !is WfState.Home) { uiState = WfState.Home }
 
     fun launchListening(zone: StudyLocation?) {
         pendingZone = zone
@@ -101,44 +117,59 @@ fun QuietZoneWireframeFlow() {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = WfCanvasBg) {
-        when (val state = uiState) {
-            is WfState.Home -> WireframeFrame1Home(
-                locations = locations,
-                isOnline = isOnline,
-                onCardClick = { zone -> launchListening(zone) },
-                onMicFabClick = { launchListening(null) }
-            )
+        // Home uses Scaffold (handles system bars itself); the other screens need explicit padding
+        // so content isn't drawn under the status/navigation bar on Android 15+.
+        val insetsModifier = if (uiState is WfState.Home) Modifier else Modifier.systemBarsPadding()
+        Box(modifier = Modifier.fillMaxSize().then(insetsModifier)) {
+            when (val state = uiState) {
+                is WfState.Home -> WireframeFrame1Home(
+                    locations = locations,
+                    isOnline = isOnline,
+                    pendingWrites = pendingWrites,
+                    onCardClick = { zone -> launchListening(zone) },
+                    onMicFabClick = { launchListening(null) }
+                )
 
-            is WfState.Listening -> WireframeFrame2Listening(
-                isOnline = isOnline,
-                onStopAndSave = { currentDb ->
-                    uiState = WfState.SaveSheet(currentDb, state.preselectedZone)
-                },
-                onCancel = {
-                    uiState = WfState.Home
-                }
-            )
+                is WfState.Listening -> WireframeFrame2Listening(
+                    isOnline = isOnline,
+                    onMeasured = { db ->
+                        uiState = WfState.SaveSheet(db, state.preselectedZone)
+                    },
+                    onError = {
+                        Toast.makeText(
+                            context,
+                            "Couldn't use the microphone. Close other apps that are using it and try again.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        uiState = WfState.Home
+                    },
+                    onCancel = {
+                        uiState = WfState.Home
+                    }
+                )
 
-            is WfState.SaveSheet -> WireframeFrame3SaveSheet(
-                isOnline = isOnline,
-                measuredDb = state.measuredDb,
-                zones = locations,
-                preselectedZone = state.preselectedZone,
-                onSaved = { savedZoneName, savedDb ->
-                    uiState = WfState.SavedDone(savedZoneName, savedDb)
-                },
-                onDiscard = {
-                    uiState = WfState.Home
-                }
-            )
+                is WfState.SaveSheet -> WireframeFrame3SaveSheet(
+                    isOnline = isOnline,
+                    measuredDb = state.measuredDb,
+                    zones = locations,
+                    preselectedZone = state.preselectedZone,
+                    onSaved = { savedZoneName, savedDb ->
+                        uiState = WfState.SavedDone(savedZoneName, savedDb, savedOffline = !isOnline)
+                    },
+                    onDiscard = {
+                        uiState = WfState.Home
+                    }
+                )
 
-            is WfState.SavedDone -> WireframeFrame5SavedCard(
-                zoneName = state.zoneName,
-                measuredDb = state.measuredDb,
-                onDone = {
-                    uiState = WfState.Home
-                }
-            )
+                is WfState.SavedDone -> WireframeFrame5SavedCard(
+                    zoneName = state.zoneName,
+                    measuredDb = state.measuredDb,
+                    savedOffline = state.savedOffline,
+                    onDone = {
+                        uiState = WfState.Home
+                    }
+                )
+            }
         }
     }
 }
@@ -148,13 +179,40 @@ fun QuietZoneWireframeFlow() {
 fun WireframeFrame1Home(
     locations: List<StudyLocation>,
     isOnline: Boolean,
+    pendingWrites: Int,
     onCardClick: (StudyLocation) -> Unit,
     onMicFabClick: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var showDemoTools by remember { mutableStateOf(false) }
     val filtered = remember(locations, searchQuery) {
         if (searchQuery.isBlank()) locations
         else locations.filter { it.name.contains(searchQuery, ignoreCase = true) }
+    }
+
+    if (showDemoTools) {
+        AlertDialog(
+            onDismissRequest = { showDemoTools = false },
+            title = { Text("Demo tools") },
+            text = {
+                Text("Seed fills all 12 zones with SIMULATED readings for the demo. Clear removes every reading.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    FirebaseRepository.seedDemoReadings()
+                    showDemoTools = false
+                }) { Text("Seed demo data") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        FirebaseRepository.clearAllReadings()
+                        showDemoTools = false
+                    }) { Text("Clear all") }
+                    TextButton(onClick = { showDemoTools = false }) { Text("Close") }
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -187,10 +245,15 @@ fun WireframeFrame1Home(
                 text = "Quiet Zones",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = WfTextPrimary
+                color = WfTextPrimary,
+                // Hidden demo tools: long-press the title
+                modifier = Modifier.pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { showDemoTools = true })
+                }
             )
             Text(
-                text = if (isOnline) "Live Sync" else "Offline Mode (Cached)",
+                text = (if (isOnline) "Live Sync" else "Offline Mode (Cached)") +
+                    (if (pendingWrites > 0) " • $pendingWrites pending upload" else ""),
                 fontSize = 12.sp,
                 color = WfTextSecondary
             )
@@ -251,11 +314,16 @@ fun WireframeLocationRow(zone: StudyLocation, onClick: () -> Unit) {
     val hasData = zone.decibels > 0 && zone.timestamp > 0L
 
     val timeAgo = if (hasData) {
-        DateUtils.getRelativeTimeSpanString(
-            zone.timestamp,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS
-        ).toString()
+        val ageMs = System.currentTimeMillis() - zone.timestamp
+        if (ageMs < 60_000L) {
+            "Just now" // also covers small clock differences between devices
+        } else {
+            DateUtils.getRelativeTimeSpanString(
+                zone.timestamp,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS
+            ).toString()
+        }
     } else {
         "No recent reading"
     }
@@ -328,29 +396,29 @@ fun WireframeLocationRow(zone: StudyLocation, onClick: () -> Unit) {
 }
 
 // FRAME 2: Concentric Ring Listening Screen (10s LAeq)
+// The measurement always runs the full 10 seconds (objective #1 of the proposal) and then moves on
+// by itself. The only way out early is Cancel / Back, which discards the reading.
 @Composable
 fun WireframeFrame2Listening(
     isOnline: Boolean,
-    onStopAndSave: (Int) -> Unit,
+    onMeasured: (Int) -> Unit,
+    onError: () -> Unit,
     onCancel: () -> Unit
 ) {
-    var liveDb by remember { mutableIntStateOf(41) }
+    var liveDb by remember { mutableStateOf<Int?>(null) } // null until the first real reading
     var secondsLeft by remember { mutableIntStateOf(10) }
-    var stoppedEarly by remember { mutableStateOf(false) }
+    var cancelled by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val result = NoiseMeter.measureFor10Seconds(
-            isStopped = { stoppedEarly },
+            isStopped = { cancelled },
             onTick = { db, sec ->
                 liveDb = db
                 secondsLeft = sec
             }
         )
-        if (result != null) {
-            onStopAndSave(result)
-        } else if (stoppedEarly) {
-            onStopAndSave(liveDb)
-        }
+        if (cancelled) return@LaunchedEffect
+        if (result != null) onMeasured(result) else onError()
     }
 
     Column(
@@ -398,7 +466,7 @@ fun WireframeFrame2Listening(
                     ) {
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
-                                text = "$liveDb",
+                                text = liveDb?.toString() ?: "--",
                                 fontSize = 36.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -424,25 +492,18 @@ fun WireframeFrame2Listening(
                 fontWeight = FontWeight.SemiBold,
                 color = WfTextPrimary
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Sound is analysed on this phone only. No audio is recorded or stored.",
+                fontSize = 11.sp,
+                color = WfTextSecondary
+            )
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { stoppedEarly = true },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = WfDarkFill),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Text("Stop & Save", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             OutlinedButton(
                 onClick = {
-                    stoppedEarly = true
+                    cancelled = true
                     onCancel()
                 },
                 shape = CircleShape,
@@ -468,10 +529,10 @@ fun WireframeFrame3SaveSheet(
     onSaved: (String, Int) -> Unit,
     onDiscard: () -> Unit
 ) {
-    var selectedZone by remember { mutableStateOf(preselectedZone ?: zones.first()) }
+    // No silent default: if the user came from the mic button they must pick the location,
+    // otherwise a reading could be saved to the wrong zone.
+    var selectedZone by remember { mutableStateOf(preselectedZone) }
     var dropdownExpanded by remember { mutableStateOf(false) }
-    var isSaving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed background header & preview circle matching Frame 3
@@ -565,10 +626,10 @@ fun WireframeFrame3SaveSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = selectedZone.name,
+                                text = selectedZone?.name ?: "Select location",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = WfTextPrimary,
+                                color = if (selectedZone == null) WfTextSecondary else WfTextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
@@ -600,19 +661,17 @@ fun WireframeFrame3SaveSheet(
 
                 Button(
                     onClick = {
-                        isSaving = true
-                        scope.launch {
+                        selectedZone?.let { zone ->
+                            // Written to the local cache instantly; uploads when online.
                             FirebaseRepository.saveReading(
-                                zoneId = selectedZone.id,
-                                zoneName = selectedZone.name,
+                                zoneId = zone.id,
+                                zoneName = zone.name,
                                 decibels = measuredDb
-                            ) {
-                                isSaving = false
-                                onSaved(selectedZone.name, measuredDb)
-                            }
+                            )
+                            onSaved(zone.name, measuredDb)
                         }
                     },
-                    enabled = !isSaving,
+                    enabled = selectedZone != null,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = WfDarkFill),
                     modifier = Modifier
@@ -620,7 +679,7 @@ fun WireframeFrame3SaveSheet(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = if (isSaving) "Saving..." else "Save",
+                        text = "Save",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -650,6 +709,7 @@ fun WireframeFrame3SaveSheet(
 fun WireframeFrame5SavedCard(
     zoneName: String,
     measuredDb: Int,
+    savedOffline: Boolean,
     onDone: () -> Unit
 ) {
     val category = StudyLocation(decibels = measuredDb).getNoiseCategory()
@@ -728,7 +788,7 @@ fun WireframeFrame5SavedCard(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Updated just now",
+                    text = if (savedOffline) "Saved on this phone • will upload when you're online" else "Updated just now",
                     fontSize = 10.sp,
                     color = WfTextSecondary
                 )

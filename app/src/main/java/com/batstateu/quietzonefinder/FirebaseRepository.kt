@@ -6,7 +6,11 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.update
 
 object FirebaseRepository {
     private val database: FirebaseDatabase by lazy {
@@ -92,20 +96,59 @@ object FirebaseRepository {
         awaitClose { locationsRef.removeEventListener(listener) }
     }
 
-    fun saveReading(
-        zoneId: String,
-        zoneName: String,
-        decibels: Int,
-        onComplete: (Boolean) -> Unit = {}
-    ) {
+    // Number of writes made on this device that the server has not acknowledged yet.
+    // > 0 means "saved locally, pending cloud upload" (the sync indicator promised in the proposal).
+    private val _pendingWrites = MutableStateFlow(0)
+    val pendingWrites: StateFlow<Int> = _pendingWrites.asStateFlow()
+
+    /**
+     * Saves a reading. With disk persistence enabled the write is applied to the local cache
+     * immediately and uploaded automatically once the device is online, so the caller must NOT
+     * wait for the server before moving on (the success listener only fires after the server
+     * acknowledges, which never happens while offline).
+     */
+    fun saveReading(zoneId: String, zoneName: String, decibels: Int) {
         val updated = StudyLocation(
             id = zoneId,
             name = zoneName,
             decibels = decibels,
             timestamp = System.currentTimeMillis()
         )
-        locationsRef.child(zoneId).setValue(updated)
-            .addOnSuccessListener { onComplete(true) }
-            .addOnFailureListener { onComplete(false) }
+        _pendingWrites.update { it + 1 }
+        locationsRef.child(zoneId).setValue(updated).addOnCompleteListener {
+            _pendingWrites.update { n -> (n - 1).coerceAtLeast(0) }
+        }
+    }
+
+    // ---- Demo tools (hidden: long-press the "Quiet Zones" title on the Home screen) ----
+    // Simulated crowd data, as declared in the project proposal ("Simulated Rather Than Built").
+    private val demoValues = mapOf(
+        "lib_quiet_area" to 41,
+        "main_lib_bookshelf" to 43,
+        "main_lib_general" to 49,
+        "cet_rear_indoor" to 52,
+        "cics_left_seating" to 54,
+        "einstein_outside_lib" to 57,
+        "cics_central_silver" to 58,
+        "steer_front_bench" to 60,
+        "cics_right_seating" to 61,
+        "cet_central_bench" to 63,
+        "cet_gate_benches" to 68,
+        "gym_outdoor_chess" to 71
+    )
+
+    fun seedDemoReadings() {
+        val now = System.currentTimeMillis()
+        val data = masterZones.mapIndexed { i, zone ->
+            zone.id to zone.copy(
+                decibels = demoValues[zone.id] ?: 50,
+                timestamp = now - (i * 4L + 2L) * 60_000L
+            )
+        }.toMap()
+        locationsRef.setValue(data)
+    }
+
+    fun clearAllReadings() {
+        locationsRef.setValue(masterZones.associateBy { it.id })
     }
 }

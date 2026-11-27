@@ -5,7 +5,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.log10
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -18,7 +20,7 @@ object NoiseMeter {
      * - Maps conversational/ambient mid-level (-56 dBFS) -> ~64 dBA
      * - Preserves 0.72 upper slope above -56 dBFS so loud sources track without capping.
      */
-    private fun rmsToCalibratedDba(rms: Double): Int {
+    internal fun rmsToCalibratedDba(rms: Double): Int {
         if (rms <= 1e-6) return 40
         val rawDbfs = 20.0 * log10(rms)
 
@@ -35,6 +37,27 @@ object NoiseMeter {
         return calibrated.roundToInt().coerceIn(38, 110)
     }
 
+    private fun buildRecord(
+        source: Int,
+        sampleRate: Int,
+        channelConfig: Int,
+        audioFormat: Int,
+        bufferSize: Int
+    ): AudioRecord? = try {
+        val record = AudioRecord(source, sampleRate, channelConfig, audioFormat, bufferSize)
+        if (record.state == AudioRecord.STATE_INITIALIZED) record else {
+            record.release()
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Measures a 10-second A-weighted equivalent level (LAeq).
+     * Returns the calibrated dBA, or null if the measurement was cancelled (isStopped) or the
+     * microphone could not be used. Never returns a made-up value.
+     */
     @SuppressLint("MissingPermission")
     suspend fun measureFor10Seconds(
         isStopped: () -> Boolean,
@@ -52,29 +75,10 @@ object NoiseMeter {
         val samplesPerBlock = sampleRate / 10
         val bufferSize = maxOf(minBufferSize, samplesPerBlock * 2)
 
-        var audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            sampleRate,
-            channelConfig,
-            audioFormat,
-            bufferSize
-        )
-
-        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            audioRecord.release()
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.DEFAULT,
-                sampleRate,
-                channelConfig,
-                audioFormat,
-                bufferSize
-            )
-        }
-
-        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            audioRecord.release()
-            return@withContext null
-        }
+        val audioRecord =
+            buildRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, channelConfig, audioFormat, bufferSize)
+                ?: buildRecord(MediaRecorder.AudioSource.DEFAULT, sampleRate, channelConfig, audioFormat, bufferSize)
+                ?: return@withContext null
 
         val buffer = ShortArray(samplesPerBlock)
         val filter = AWeightingFilter44k()
@@ -84,18 +88,24 @@ object NoiseMeter {
 
         val warmUpMs = 250L
         val totalDurationMs = 10_250L
-        val startTime = System.currentTimeMillis()
         var lastUiUpdateMs = 0L
 
         try {
             audioRecord.startRecording()
+            if (audioRecord.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                return@withContext null
+            }
+            val startTime = System.currentTimeMillis()
 
             while (true) {
+                ensureActive() // lets Back/Cancel stop the loop immediately and release the mic
                 val elapsed = System.currentTimeMillis() - startTime
                 if (elapsed >= totalDurationMs) break
                 if (isStopped()) return@withContext null
 
                 val readCount = audioRecord.read(buffer, 0, buffer.size)
+                if (readCount < 0) return@withContext null // mic error / mic taken by another app
+
                 if (readCount > 0) {
                     var blockSumSquares = 0.0
                     for (i in 0 until readCount) {
@@ -123,6 +133,10 @@ object NoiseMeter {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@withContext null // e.g. mic busy (IllegalStateException) or permission revoked
         } finally {
             try {
                 audioRecord.stop()
@@ -131,10 +145,9 @@ object NoiseMeter {
         }
 
         return@withContext if (totalSamples > 0L) {
-            val totalRms = sqrt(totalWeightedSquares / totalSamples)
-            rmsToCalibratedDba(totalRms)
+            rmsToCalibratedDba(sqrt(totalWeightedSquares / totalSamples))
         } else {
-            42
+            null
         }
     }
 
