@@ -1,0 +1,13 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "study_locations": {
+      ".read": true,
+      ".write": true,
+      "$zoneId": {
+        ".validate": "($zoneId == 'cet_central_bench' || $zoneId == 'cet_gate_benches' || $zoneId == 'cet_rear_indoor' || $zoneId == 'cics_central_silver' || $zoneId == 'cics_left_seating' || $zoneId == 'cics_right_seating' || $zoneId == 'einstein_outside_lib' || $zoneId == 'gym_outdoor_chess' || $zoneId == 'lib_quiet_area' || $zoneId == 'main_lib_bookshelf' || $zoneId == 'main_lib_general' || $zoneId == 'steer_front_bench') && newData.hasChildren(['id','name','decibels','timestamp']) && newData.child('decibels').isNumber() && newData.child('decibels').val() >= 0 && newData.child('decibels').val() <= 120"
+      }
+    }
+  }
+}
