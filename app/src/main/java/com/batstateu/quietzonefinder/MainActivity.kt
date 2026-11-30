@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -36,22 +37,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 // Unpolished Lo-Fi Wireframe Grayscale Palette (Kate will replace with final theme colors)
-private val WfCanvasBg = Color(0xFFF2F2F2)
+private val WfCanvasBg = Color(0xFFEAEFF5)
 private val WfCardBg = Color(0xFFFFFFFF)
-private val WfSearchBg = Color(0xFFE0E0E0)
-private val WfBorder = Color(0xFFBDBDBD)
-private val WfRingOuter = Color(0xFFD6D6D6)
-private val WfRingMid = Color(0xFF9E9E9E)
-private val WfDarkFill = Color(0xFF333333)
-private val WfMutedPill = Color(0xFF9E9E9E)
-private val WfTextPrimary = Color(0xFF1F1F1F)
-private val WfTextSecondary = Color(0xFF6E6E6E)
+private val WfSearchBg = Color(0xFFD6DCE4)
+private val WfBorder = Color(0xFFD0D7E2)
+private val WfOuterRing = Color(0xFFB4BDC9)
+private val WfMidRing = Color(0xFF5C697B)
+private val WfTopRing = Color(0xFF222D41)
+private val WfMutedPill = Color(0xFF9EA4AE)
+private val WfQuietPill = Color(0xFF628EB6)
+private val WfModeratePill = Color(0xFF48688A)
+private val WfLoudPill = Color(0xFF2A3E59)
+private val WfTextPrimary = Color(0xFF1E2530)
+private val WfTextSecondary = Color(0xFF758090)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +79,14 @@ sealed class WfState {
     data class SavedDone(val zoneName: String, val measuredDb: Int, val savedOffline: Boolean) : WfState()
 }
 
+private fun getPillColorForDb(db: Int): Color {
+    return when {
+        db <= 0 -> WfMutedPill
+        db < 50 -> WfQuietPill
+        db < 65 -> WfModeratePill
+        else -> WfLoudPill
+    }
+}
 @Composable
 fun QuietZoneWireframeFlow() {
     val context = LocalContext.current
@@ -116,9 +131,7 @@ fun QuietZoneWireframeFlow() {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = WfCanvasBg) {
-        // Home uses Scaffold (handles system bars itself); the other screens need explicit padding
-        // so content isn't drawn under the status/navigation bar on Android 15+.
+    Surface(modifier = Modifier.fillMaxSize(), color = WfCanvasBg) {git
         val insetsModifier = if (uiState is WfState.Home) Modifier else Modifier.systemBarsPadding()
         Box(modifier = Modifier.fillMaxSize().then(insetsModifier)) {
             when (val state = uiState) {
@@ -216,20 +229,24 @@ fun WireframeFrame1Home(
     }
 
     Scaffold(
-        containerColor = WfCanvasBg,
+        containerColor =WfCanvasBg,
         floatingActionButton = {
-            FloatingActionButton(
+            Surface(
                 onClick = onMicFabClick,
                 shape = CircleShape,
-                containerColor = WfDarkFill,
-                contentColor = Color.White,
-                modifier = Modifier.size(60.dp)
+                color = WfTopRing,
+                border = BorderStroke(2.dp, Color.White),
+                shadowElevation = 6.dp,
+                modifier = Modifier.size(62.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Measure Noise",
-                    modifier = Modifier.size(28.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "Measure Noise",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
     ) { padding ->
@@ -246,7 +263,6 @@ fun WireframeFrame1Home(
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = WfTextPrimary,
-                // Hidden demo tools: long-press the title
                 modifier = Modifier.pointerInput(Unit) {
                     detectTapGestures(onLongPress = { showDemoTools = true })
                 }
@@ -267,6 +283,7 @@ fun WireframeFrame1Home(
                     Text(
                         text = "SEARCH",
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 0.8.sp,
                         color = WfTextSecondary
                     )
@@ -353,7 +370,7 @@ fun WireframeLocationRow(zone: StudyLocation, onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(
@@ -381,15 +398,27 @@ fun WireframeLocationRow(zone: StudyLocation, onClick: () -> Unit) {
 
             Surface(
                 shape = CircleShape,
-                color = if (zone.decibels > 0) WfDarkFill else WfMutedPill
+                color = getPillColorForDb(zone.decibels),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(width = 124.dp, height = 28.dp)
             ) {
-                Text(
-                    text = pillLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = pillLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -405,21 +434,66 @@ fun WireframeFrame2Listening(
     onError: () -> Unit,
     onCancel: () -> Unit
 ) {
-    var liveDb by remember { mutableStateOf<Int?>(null) } // null until the first real reading
+    var liveDb by remember { mutableIntStateOf(0) }
+    var hasTicked by remember { mutableStateOf(false) }
     var secondsLeft by remember { mutableIntStateOf(10) }
+    var stoppedEarly by remember { mutableStateOf(false) }
     var cancelled by remember { mutableStateOf(false) }
 
+    val displayedDb by animateIntAsState(
+        targetValue = liveDb,
+        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        label = "smooth_db_counter"
+    )
+
     LaunchedEffect(Unit) {
+        liveDb = 0
+        hasTicked = false
+        secondsLeft = 10
+
         val result = NoiseMeter.measureFor10Seconds(
-            isStopped = { cancelled },
+            isStopped = { cancelled || stoppedEarly },
             onTick = { db, sec ->
-                liveDb = db
+                liveDb = db.coerceAtLeast(0)
+                hasTicked = true
                 secondsLeft = sec
             }
         )
         if (cancelled) return@LaunchedEffect
-        if (result != null) onMeasured(result) else onError()
+        if (stoppedEarly) {
+            val earlyDb = if (hasTicked) liveDb else (result ?: 0)
+            onMeasured(earlyDb)
+            return@LaunchedEffect
+        }
+        if (result != null) onMeasured(result.coerceAtLeast(0)) else onError()
     }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "listening_pulse")
+    val outerIdleScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "outer_idle_scale"
+    )
+    val midIdleScale by infiniteTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, delayMillis = 180, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mid_idle_scale"
+    )
+
+    val dbNormalized = displayedDb.coerceIn(0, 85) / 85f
+    val soundBoost by animateFloatAsState(
+        targetValue = dbNormalized * 0.12f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "sound_boost"
+    )
 
     Column(
         modifier = Modifier
@@ -432,7 +506,7 @@ fun WireframeFrame2Listening(
             Text(
                 text = "Quiet Zones",
                 fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Black,
                 color = WfTextPrimary
             )
             Text(
@@ -445,62 +519,91 @@ fun WireframeFrame2Listening(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(230.dp)
-                    .clip(CircleShape)
-                    .background(WfRingOuter)
+                modifier = Modifier.size(260.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(230.dp)
+                        .graphicsLayer {
+                            val scale = outerIdleScale + soundBoost
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(CircleShape)
+                        .background(WfOuterRing)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(175.dp)
+                        .graphicsLayer {
+                            val scale = midIdleScale + (soundBoost * 0.65f)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(CircleShape)
+                        .background(WfMidRing)
+                )
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(175.dp)
+                        .size(125.dp)
                         .clip(CircleShape)
-                        .background(WfRingMid)
+                        .background(WfTopRing)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(125.dp)
-                            .clip(CircleShape)
-                            .background(WfDarkFill)
-                    ) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = liveDb?.toString() ?: "--",
-                                fontSize = 36.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "dB",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = displayedDb.toString(),
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "dB",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(bottom = 7.dp)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = "Listening • ${secondsLeft}s",
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = WfTextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Sound is analysed on this phone only. No audio is recorded or stored.",
-                fontSize = 11.sp,
-                color = WfTextSecondary
             )
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    stoppedEarly = true
+                    onMeasured(liveDb)
+                },
+                enabled = hasTicked,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = WfTopRing),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "Stop & Save",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             OutlinedButton(
                 onClick = {
                     cancelled = true
@@ -513,7 +616,12 @@ fun WireframeFrame2Listening(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Text("Cancel", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WfTextPrimary)
+                Text(
+                    text = "Cancel",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WfTextPrimary
+                )
             }
         }
     }
@@ -535,44 +643,91 @@ fun WireframeFrame3SaveSheet(
     var dropdownExpanded by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed background header & preview circle matching Frame 3
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "Quiet Zones",
                     fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = WfTextPrimary.copy(alpha = 0.45f)
+                    fontWeight = FontWeight.Black,
+                    color = WfTextPrimary
                 )
                 Text(
                     text = if (isOnline) "Live Sync" else "Offline Mode (Cached)",
                     fontSize = 12.sp,
-                    color = WfTextSecondary.copy(alpha = 0.45f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(80.dp))
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(110.dp)
-                    .clip(CircleShape)
-                    .background(WfRingOuter)
-            ) {
-                Text(
-                    text = "$measuredDb dB",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
                     color = WfTextSecondary
                 )
             }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(260.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(230.dp)
+                            .clip(CircleShape)
+                            .background(WfOuterRing)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(175.dp)
+                            .clip(CircleShape)
+                            .background(WfMidRing)
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(125.dp)
+                            .clip(CircleShape)
+                            .background(WfTopRing)
+                    ) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = measuredDb.toString(),
+                                fontSize = 38.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "dB",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(bottom = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = " ",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(48.dp))
+            }
         }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.25f))
+        )
 
         // Bottom Sheet matching Frame 3
         Surface(
@@ -673,7 +828,7 @@ fun WireframeFrame3SaveSheet(
                     },
                     enabled = selectedZone != null,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = WfDarkFill),
+                    colors = ButtonDefaults.buttonColors(containerColor = WfTopRing),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -713,6 +868,7 @@ fun WireframeFrame5SavedCard(
     onDone: () -> Unit
 ) {
     val category = StudyLocation(decibels = measuredDb).getNoiseCategory()
+    val badgeSize = 84.dp
 
     Column(
         modifier = Modifier
@@ -721,76 +877,94 @@ fun WireframeFrame5SavedCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(36.dp))
 
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = WfCardBg,
-            border = BorderStroke(1.dp, WfBorder),
+        Box(
+            contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 24.dp)
         ) {
-            Column(
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = WfCardBg,
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 36.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(top = badgeSize / 2)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Column(
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(WfDarkFill)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Saved",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = "Saved!",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = WfTextPrimary
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = zoneName,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = WfTextPrimary
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Surface(
-                    shape = CircleShape,
-                    color = WfDarkFill
+                        .fillMaxWidth()
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = (badgeSize / 2) + 14.dp,
+                            bottom = 32.dp
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "${measuredDb}dB $category",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                        text = "Saved!",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WfTextPrimary
+                    )
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    Text(
+                        text = zoneName,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = WfTextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        shape = CircleShape,
+                        color = WfTopRing
+                    ) {
+                        Text(
+                            text = "${measuredDb}dB $category",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    Text(
+                        text = if (savedOffline) {
+                            "Saved on this phone • will upload when you're online"
+                        } else {
+                            "Updated just now"
+                        },
+                        fontSize = 10.sp,
+                        color = WfTextSecondary,
+                        textAlign = TextAlign.Center
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = if (savedOffline) "Saved on this phone • will upload when you're online" else "Updated just now",
-                    fontSize = 10.sp,
-                    color = WfTextSecondary
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(badgeSize)
+                    .offset(y = -(badgeSize / 2) + (badgeSize / 2))
+                    .shadow(elevation = 4.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(WfTopRing)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Saved",
+                    tint = Color.White,
+                    modifier = Modifier.size(42.dp)
                 )
             }
         }
@@ -798,10 +972,11 @@ fun WireframeFrame5SavedCard(
         Button(
             onClick = onDone,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = WfDarkFill),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = WfTopRing),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(48.dp)
         ) {
             Text(
                 text = "DONE",
