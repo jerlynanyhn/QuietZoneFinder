@@ -308,7 +308,7 @@ fun WireframeFrame1Home(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 56.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
