@@ -131,7 +131,7 @@ fun QuietZoneWireframeFlow() {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = WfCanvasBg) {git
+    Surface(modifier = Modifier.fillMaxSize(), color = WfCanvasBg) {
         val insetsModifier = if (uiState is WfState.Home) Modifier else Modifier.systemBarsPadding()
         Box(modifier = Modifier.fillMaxSize().then(insetsModifier)) {
             when (val state = uiState) {
