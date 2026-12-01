@@ -1,8 +1,10 @@
 package com.batstateu.quietzonefinder
 
+import android.os.Build
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -118,6 +120,16 @@ object FirebaseRepository {
         locationsRef.child(zoneId).setValue(updated).addOnCompleteListener {
             _pendingWrites.update { n -> (n - 1).coerceAtLeast(0) }
         }
+
+        // History log: every saved reading is also appended here and never overwritten.
+        // Server time is used so a wrong phone clock cannot corrupt the history.
+        database.getReference("readings").child(zoneId).push().setValue(
+            mapOf(
+                "decibels" to decibels,
+                "timestamp" to ServerValue.TIMESTAMP,
+                "device" to Build.MODEL
+            )
+        )
     }
 
     // ---- Demo tools (hidden: long-press the "Quiet Zones" title on the Home screen) ----
