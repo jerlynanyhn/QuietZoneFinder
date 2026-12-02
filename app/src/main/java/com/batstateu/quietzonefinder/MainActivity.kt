@@ -10,13 +10,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,19 +36,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // Unpolished Lo-Fi Wireframe Grayscale Palette (Kate will replace with final theme colors)
 private val WfCanvasBg = Color(0xFFEAEFF5)
@@ -269,7 +277,7 @@ fun WireframeFrame1Home(
             )
             Text(
                 text = (if (isOnline) "Live Sync" else "Offline Mode (Cached)") +
-                    (if (pendingWrites > 0) " • $pendingWrites pending upload" else ""),
+                        (if (pendingWrites > 0) " • $pendingWrites pending upload" else ""),
                 fontSize = 12.sp,
                 color = WfTextSecondary
             )
@@ -632,7 +640,7 @@ fun WireframeFrame2Listening(
 fun WireframeFrame3SaveSheet(
     isOnline: Boolean,
     measuredDb: Int,
-    zones: List<StudyLocation>,
+    zones: List<StudyLocation> = FirebaseRepository.masterZones,
     preselectedZone: StudyLocation?,
     onSaved: (String, Int) -> Unit,
     onDiscard: () -> Unit
@@ -640,7 +648,18 @@ fun WireframeFrame3SaveSheet(
     // No silent default: if the user came from the mic button they must pick the location,
     // otherwise a reading could be saved to the wrong zone.
     var selectedZone by remember { mutableStateOf(preselectedZone) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Always fall back to FirebaseRepository.masterZones if an empty list is passed in
+    val locationList = remember(zones) {
+        zones.ifEmpty { FirebaseRepository.masterZones }
+    }
+
+    val collapsedListHeightDp = 220f
+    val expandedListHeightDp = 520f
+    var listHeightDp by remember { mutableFloatStateOf(collapsedListHeightDp) }
+    var dismissOffsetY by remember { mutableFloatStateOf(0f) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -727,9 +746,9 @@ fun WireframeFrame3SaveSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.25f))
+                .clickable(onClick = onDiscard)
         )
 
-        // Bottom Sheet matching Frame 3
         Surface(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             color = WfCanvasBg,
@@ -738,75 +757,130 @@ fun WireframeFrame3SaveSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .offset { IntOffset(0, dismissOffsetY.roundToInt()) }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(44.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(WfBorder)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "Save recording",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = WfTextPrimary
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = WfCardBg,
-                        border = BorderStroke(1.dp, WfBorder),
+                        .fillMaxWidth()
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                val deltaDp = with(density) { delta.toDp().value }
+                                if (deltaDp < 0f) {
+                                    // Dragging UP: first reset any downward offset, then expand list height
+                                    if (dismissOffsetY > 0f) {
+                                        dismissOffsetY = (dismissOffsetY + delta).coerceAtLeast(0f)
+                                    } else {
+                                        listHeightDp = (listHeightDp - deltaDp)
+                                            .coerceIn(collapsedListHeightDp, expandedListHeightDp)
+                                    }
+                                } else {
+                                    if (listHeightDp > collapsedListHeightDp) {
+                                        listHeightDp = (listHeightDp - deltaDp)
+                                            .coerceIn(collapsedListHeightDp, expandedListHeightDp)
+                                    } else {
+                                        dismissOffsetY = (dismissOffsetY + delta).coerceAtLeast(0f)
+                                    }
+                                }
+                            },
+                            onDragStopped = {
+                                coroutineScope.launch {
+                                    if (dismissOffsetY > 140f) {
+                                        animate(
+                                            initialValue = dismissOffsetY,
+                                            targetValue = 1000f,
+                                            animationSpec = tween(200)
+                                        ) { value, _ -> dismissOffsetY = value }
+                                        onDiscard()
+                                    } else if (dismissOffsetY > 0f) {
+                                        animate(
+                                            initialValue = dismissOffsetY,
+                                            targetValue = 0f,
+                                            animationSpec = tween(200)
+                                        ) { value, _ -> dismissOffsetY = value }
+                                    } else {
+                                        val midpoint = (collapsedListHeightDp + expandedListHeightDp) / 2f
+                                        val targetHeight = if (listHeightDp >= midpoint) {
+                                            expandedListHeightDp
+                                        } else {
+                                            collapsedListHeightDp
+                                        }
+                                        animate(
+                                            initialValue = listHeightDp,
+                                            targetValue = targetHeight,
+                                            animationSpec = tween(220)
+                                        ) { value, _ -> listHeightDp = value }
+                                    }
+                                }
+                            }
+                        )
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { dropdownExpanded = true }
-                    ) {
+                            .align(Alignment.CenterHorizontally)
+                            .width(44.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(WfBorder)
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Save recording",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WfTextPrimary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = listHeightDp.dp)
+                ) {
+                    itemsIndexed(locationList, key = { _, zone -> zone.id }) { index, zone ->
+                        val isSelected = selectedZone?.id == zone.id
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .clickable { selectedZone = zone }
+                                .padding(vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = selectedZone?.name ?: "Select location",
+                                text = zone.name,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedZone == null) WfTextSecondary else WfTextPrimary,
-                                modifier = Modifier.weight(1f)
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = WfTextPrimary,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
                             )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select Location",
-                                tint = WfTextPrimary
-                            )
-                        }
-                    }
 
-                    DropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false },
-                        modifier = Modifier.background(WfCardBg)
-                    ) {
-                        zones.forEach { zone ->
-                            DropdownMenuItem(
-                                text = { Text(zone.name, fontSize = 13.sp, color = WfTextPrimary) },
-                                onClick = {
-                                    selectedZone = zone
-                                    dropdownExpanded = false
-                                }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = WfTextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (index < locationList.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = WfBorder
                             )
                         }
                     }
@@ -817,7 +891,6 @@ fun WireframeFrame3SaveSheet(
                 Button(
                     onClick = {
                         selectedZone?.let { zone ->
-                            // Written to the local cache instantly; uploads when online.
                             FirebaseRepository.saveReading(
                                 zoneId = zone.id,
                                 zoneName = zone.name,
@@ -852,7 +925,12 @@ fun WireframeFrame3SaveSheet(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text("Discard", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WfTextPrimary)
+                    Text(
+                        text = "Discard",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = WfTextPrimary
+                    )
                 }
             }
         }
