@@ -746,8 +746,8 @@ fun WireframeFrame3SaveSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.25f))
-                .clickable(onClick = onDiscard)
         )
+
 
         Surface(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
