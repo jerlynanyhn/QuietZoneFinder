@@ -67,7 +67,7 @@ private val WfTopRing: Color @Composable get() = if (isSystemInDarkTheme()) Colo
 private val WfMutedPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF6B7280) else Color(0xFF9EA4AE)
 private val WfQuietPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3F7FB5) else Color(0xFF628EB6)
 private val WfModeratePill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF4A6E99) else Color(0xFF48688A)
-private val WfLoudPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A5580) else Color(0xFF2A3E59)
+private val WfLoudPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF283D63) else Color(0xFF2A3E59)
 private val WfTextPrimary: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFE8EDF4) else Color(0xFF1E2530)
 private val WfTextSecondary: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFA3AEBD) else Color(0xFF758090)
 
