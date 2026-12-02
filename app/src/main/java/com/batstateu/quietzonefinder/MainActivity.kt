@@ -14,6 +14,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,19 +57,19 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 // Unpolished Lo-Fi Wireframe Grayscale Palette (Kate will replace with final theme colors)
-private val WfCanvasBg = Color(0xFFDBE4EA)
-private val WfCardBg = Color(0xFFFFFFFF)
-private val WfSearchBg = Color(0xFFD6DCE4)
-private val WfBorder = Color(0xFFD0D7E2)
-private val WfOuterRing = Color(0xFFB4BDC9)
-private val WfMidRing = Color(0xFF5C697B)
-private val WfTopRing = Color(0xFF222D41)
-private val WfMutedPill = Color(0xFF9EA4AE)
-private val WfQuietPill = Color(0xFF628EB6)
-private val WfModeratePill = Color(0xFF48688A)
-private val WfLoudPill = Color(0xFF2A3E59)
-private val WfTextPrimary = Color(0xFF1E2530)
-private val WfTextSecondary = Color(0xFF758090)
+private val WfCanvasBg: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF0F141B) else Color(0xFFDBE4EA)
+private val WfCardBg: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF1A212B) else Color(0xFFFFFFFF)
+private val WfSearchBg: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF252E3A) else Color(0xFFD6DCE4)
+private val WfBorder: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF334050) else Color(0xFFD0D7E2)
+private val WfOuterRing: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A4656) else Color(0xFFB4BDC9)
+private val WfMidRing: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF7C8CA3) else Color(0xFF5C697B)
+private val WfTopRing: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF4A6FB5) else Color(0xFF222D41)
+private val WfMutedPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF6B7280) else Color(0xFF9EA4AE)
+private val WfQuietPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3F7FB5) else Color(0xFF628EB6)
+private val WfModeratePill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF4A6E99) else Color(0xFF48688A)
+private val WfLoudPill: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A5580) else Color(0xFF2A3E59)
+private val WfTextPrimary: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFE8EDF4) else Color(0xFF1E2530)
+private val WfTextSecondary: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFA3AEBD) else Color(0xFF758090)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +90,7 @@ sealed class WfState {
     data class SavedDone(val zoneName: String, val measuredDb: Int, val savedOffline: Boolean) : WfState()
 }
 
+@Composable
 private fun getPillColorForDb(db: Int): Color {
     return when {
         db <= 0 -> WfMutedPill
@@ -117,7 +120,7 @@ fun QuietZoneWireframeFlow() {
         } else {
             Toast.makeText(
                 context,
-                "Microphone permission is required to measure noise. You can enable it in Settings > Apps > QuietZoneFinder.",
+                "Microphone permission is required to measure noise. You can enable it in Settings > Apps > Quiet Zones.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -240,7 +243,7 @@ fun WireframeFrame1Home(
     Scaffold(
         containerColor = WfCanvasBg,
         floatingActionButton = {
-            val fabBlue = Color(0xFF06193F)
+            val fabBlue = if (isSystemInDarkTheme()) Color(0xFF3B6FD4) else Color(0xFF06193F)
 
             Box(
                 contentAlignment = Alignment.Center,
@@ -329,7 +332,20 @@ fun WireframeFrame1Home(
                         modifier = Modifier.size(20.dp)
                     )
                 },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = WfTextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                },
                 singleLine = true,
+                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
                 shape = RoundedCornerShape(10.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = WfSearchBg,
@@ -341,7 +357,7 @@ fun WireframeFrame1Home(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 52.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
