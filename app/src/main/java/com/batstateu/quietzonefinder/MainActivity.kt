@@ -37,6 +37,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,7 +62,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 // Unpolished Lo-Fi Wireframe Grayscale Palette (Kate will replace with final theme colors)
-private val WfCanvasBg = Color(0xFFEAEFF5)
+private val WfCanvasBg = Color(0xFFDBE4EA)
 private val WfCardBg = Color(0xFFFFFFFF)
 private val WfSearchBg = Color(0xFFD6DCE4)
 private val WfBorder = Color(0xFFD0D7E2)
@@ -237,23 +245,47 @@ fun WireframeFrame1Home(
     }
 
     Scaffold(
-        containerColor =WfCanvasBg,
+        containerColor = WfCanvasBg,
         floatingActionButton = {
-            Surface(
-                onClick = onMicFabClick,
-                shape = CircleShape,
-                color = WfTopRing,
-                border = BorderStroke(2.dp, Color.White),
-                shadowElevation = 6.dp,
-                modifier = Modifier.size(62.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Measure Noise",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+            val fabBlue = Color(0xFF06193F)
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(84.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                fabBlue.copy(alpha = 0.35f),
+                                fabBlue.copy(alpha = 0.12f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
                     )
+            ) {
+                Surface(
+                    onClick = onMicFabClick,
+                    shape = CircleShape,
+                    color = fabBlue,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .size(62.dp)
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = CircleShape,
+                            ambientColor = fabBlue,
+                            spotColor = fabBlue
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Measure Noise",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
         }
@@ -333,7 +365,6 @@ fun WireframeFrame1Home(
         }
     }
 }
-
 @Composable
 fun WireframeLocationRow(zone: StudyLocation, onClick: () -> Unit) {
     val hasData = zone.decibels > 0 && zone.timestamp > 0L
