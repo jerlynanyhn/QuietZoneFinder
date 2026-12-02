@@ -1058,13 +1058,15 @@ fun WireframeFrame5SavedCard(
 
                     Text(
                         text = if (savedOffline) {
-                            "Saved on this phone • will upload when you're online"
+                            "Saved on this device. It will upload automatically once you are back online."
                         } else {
                             "Updated just now"
                         },
-                        fontSize = 10.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         color = WfTextSecondary,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                 }
             }
