@@ -1,4 +1,4 @@
-# QuietZoneFinder (Quiet Zones)
+# Quiet Zones (Quiet Zone Finder)
 
 An Android app that lets BatStateU Alangilan students measure, share, and view the noise level of 12 study spots. Built for CS 312 Mobile Computing.
 
